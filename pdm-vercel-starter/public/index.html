@@ -1,0 +1,125 @@
+
+<!doctype html>
+<html lang="pt">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PDM – Consulta</title>
+    <style>
+      body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; background:#f6f7f9; margin:0; padding:24px; }
+      .card { background:#fff; border-radius:16px; box-shadow:0 6px 20px rgba(0,0,0,0.06); padding:20px; max-width:900px; margin:0 auto; }
+      h1 { margin:0 0 8px; font-size:22px; }
+      .row { display:grid; grid-template-columns: 1fr 160px 1fr 160px; gap:12px; }
+      label { font-size:13px; color:#444; display:block; margin-bottom:6px; }
+      input { width:100%; border:1px solid #cfd6e4; border-radius:12px; padding:10px 12px; font-size:14px; }
+      button { background:#2563eb; color:white; border:none; border-radius:12px; padding:12px 16px; font-weight:600; cursor:pointer; }
+      button:disabled { opacity:.6; cursor:not-allowed; }
+      .help { font-size:12px; color:#5b6b82; margin-top:6px; }
+      .result { margin-top:16px; padding:14px; border-radius:12px; border:1px solid #e2e8f0; background:#f8fafc; }
+      .tag { display:inline-block; padding:4px 10px; border-radius:999px; font-size:12px; font-weight:600; margin-right:8px; }
+      .tag.green { background:#e8f7ed; color:#11643e; border:1px solid #bce3cb; }
+      .tag.red { background:#fde8e8; color:#991b1b; border:1px solid #f7c6c6; }
+      .chip { display:inline-flex; align-items:center; gap:6px; margin-right:8px; padding:4px 10px; border-radius:999px; font-size:12px; background:#eef2f7; }
+      ul { margin:8px 0 0 18px; }
+      .muted { color:#6b7280; font-size:13px; }
+      @media (max-width: 760px) { .row { grid-template-columns: 1fr; } }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>Consulta PDM – online</h1>
+      <p class="muted">Preenche Rua e Localidade (o Código Postal e a Área são opcionais). Sem Área, os resultados vêm como multiplicadores (ex.: 1.50 × área do terreno).</p>
+      <form id="f">
+        <div class="row">
+          <div>
+            <label>Nome da rua</label>
+            <input id="rua" placeholder="Ex.: Avenida da Boavista 1043" required />
+            <div class="help">Dica: escreve por extenso e inclui nº de porta.</div>
+          </div>
+          <div>
+            <label>Código Postal (opcional)</label>
+            <input id="cp" placeholder="Ex.: 4050-115" />
+            <div class="help">Sem CP, o resultado pode ser menos preciso.</div>
+          </div>
+          <div>
+            <label>Localidade</label>
+            <input id="loc" placeholder="Ex.: Porto" required />
+            <div class="help">Ex.: Porto, Matosinhos, Vila Nova de Gaia…</div>
+          </div>
+          <div>
+            <label>Área (m²) (opcional)</label>
+            <input id="area" type="number" min="0" step="1" placeholder="Ex.: 500" />
+            <div class="help">Se vazio, mostramos multiplicadores.</div>
+          </div>
+        </div>
+        <div style="margin-top:14px; display:flex; gap:10px;">
+          <button id="btn" type="submit">Verificar PDM</button>
+        </div>
+      </form>
+
+      <div id="out" class="result" style="display:none;"></div>
+    </div>
+
+    <script>
+      const f = document.getElementById('f');
+      const out = document.getElementById('out');
+      const btn = document.getElementById('btn');
+
+      f.addEventListener('submit', async (e)=>{
+        e.preventDefault();
+        const rua = document.getElementById('rua').value.trim();
+        const codigoPostal = document.getElementById('cp').value.trim();
+        const localidade = document.getElementById('loc').value.trim();
+        const area = document.getElementById('area').value.trim();
+
+        if (!rua || !localidade) {
+          alert('Precisas de preencher Rua e Localidade.');
+          return;
+        }
+        btn.disabled = true; btn.textContent = 'A processar…';
+
+        try {
+          const r = await fetch('/api/lookup', {
+            method: 'POST',
+            headers: { 'Content-Type':'application/json' },
+            body: JSON.stringify({
+              rua, codigoPostal: codigoPostal || null,
+              localidade, area: area ? Number(area) : null
+            })
+          });
+          const data = await r.json();
+          render(data);
+        } catch (err) {
+          render({ error: 'Falha a contactar a API.' });
+        } finally {
+          btn.disabled = false; btn.textContent = 'Verificar PDM';
+        }
+      });
+
+      function render(d) {
+        out.style.display = 'block';
+        if (d.error) {
+          out.innerHTML = '<span class="tag red">Erro</span> ' + d.error;
+          return;
+        }
+        const status = d.found ? '<span class="tag green">Encontrado</span>' : '<span class="tag red">Não encontrado</span>';
+        const cor = d.cor ? '<span class="chip"><span style="width:10px;height:10px;border-radius:999px;background:' + colorHex(d.cor) + ';display:inline-block"></span>Cor: ' + d.cor + '</span>' : '';
+        const cat = d.categoria ? '<span class="chip">Categoria: ' + d.categoria + '</span>' : '';
+        const restr = d.restricoes ? '<p><strong>Restrições:</strong> ' + d.restricoes + '</p>' : '';
+        const parametros = (d.parametros || []).map(p=>'<li>'+p+'</li>').join('');
+
+        out.innerHTML = status + ' ' + cor + ' ' + cat +
+          (parametros ? '<h3>Parâmetros</h3><ul>' + parametros + '</ul>' : '') +
+          restr;
+      }
+
+      function colorHex(c) {
+        const map = {
+          'Castanho':'#8B5A2B', 'Vermelho':'#dc2626','Laranja':'#f97316',
+          'Amarelo':'#f59e0b','Rosa':'#ec4899','Azul':'#2563eb','Verde':'#16a34a','N/D':'#6b7280'
+        };
+        return map[c] || '#6b7280';
+      }
+    </script>
+  </body>
+</html>
